@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>CSV Analyzer - All In One</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+body {
+    margin: 0;
+    padding: 20px;
+    font-family: Arial, sans-serif;
+    background: #f7f7f7;
+}
+h1 {
+    text-align: center;
+}
+.container {
+    max-width: 1200px;
+    margin: auto;
+}
+.card {
+    background: white;
+    padding: 20px;
+    border-radius: 12px;
+    box-shadow: 0 3px 8px rgba(0,0,0,0.1);
+    margin-bottom: 20px;
+}
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 10px;
+}
+th, td {
+    border: 1px solid #ddd;
+    padding: 6px;
+    font-size: 14px;
+}
+th {
+    background: #f0f0f0;
+    position: sticky;
+    top: 0;
+}
+textarea, select, input {
+    padding: 8px;
+    font-size: 14px;
+    margin: 5px 0;
+}
+button {
+    padding: 10px 18px;
+    border: none;
+    background: #007bff;
+    color: white;
+    border-radius: 8px;
+    cursor: pointer;
+    margin-top: 5px;
+}
+button:hover {
+    background: #0056b3;
+}
+.badge {
+    display: inline-block;
+    padding: 6px 12px;
+    background: crimson;
+    color: white;
+    border-radius: 6px;
+}
+.chart-container {
+    width: 100%;
+    height: 300px;
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<h1>📊 CSV Analyzer (Full App)</h1>
+
+<div class="card">
+    <h2>1. Upload CSV</h2>
+    <input type="file" id="csvFile">
+    <br>
+    Delimiter: <input type="text" id="delimiter" value="," size="1">
+    <br>
+    <label><input type="checkbox" id="hasHeader" checked> File has header row</label>
+    <br><br>
+    <button onclick="loadCSV()">Load CSV</button>
+</div>
+
+<div class="card">
+    <h2>2. Data Preview</h2>
+    <div id="preview"></div>
+</div>
+
+<div class="card">
+    <h2>3. Descriptive Statistics</h2>
+    <div id="stats"></div>
+</div>
+
+<div class="card">
+    <h2>4. Anomaly Detection</h2>
+
+    Method:
+    <select id="method">
+        <option value="z">Z-Score</option>
+        <option value="iqr">IQR</option>
+        <option value="both">Both</option>
+    </select>
+    <br><br>
+    <button onclick="detectAnomalies()">Run Detection</button>
+
+    <h3>Anomaly Count: <span class="badge" id="anomalyCount">0</span></h3>
+
+    <h3>Normal Data</h3>
+    <div id="normalTable"></div>
+
+    <h3>Anomalous Data</h3>
+    <div id="anomalyTable"></div>
+
+    <button onclick="downloadAnomalies()">Download Anomalies as CSV</button>
+</div>
+
+<div class="card">
+    <h2>5. Filtering</h2>
+    <textarea id="filterInput" rows="2" placeholder='Example: Age > 30 && Country === "Nepal"'></textarea>
+    <br>
+    <button onclick="applyFilter()">Apply Filter</button>
+    <div id="filterResult"></div>
+    <button onclick="downloadFiltered()">Download Filtered CSV</button>
+</div>
+
+<div class="card">
+    <h2>6. Group By & Aggregation</h2>
+
+    Group by:
+    <select id="groupCol"></select>
+
+    Value column:
+    <select id="valueCol"></select>
+
+    Agg:
+    <select id="aggType">
+        <option value="count">COUNT</option>
+        <option value="sum">SUM</option>
+        <option value="avg">AVERAGE</option>
+    </select>
+
+    <br><br>
+    <button onclick="groupData()">Run Grouping</button>
+    <div id="groupResult"></div>
+</div>
+
+<div class="card">
+    <h2>7. Date Trend Analysis</h2>
+
+    Date column:
+    <select id="dateCol"></select>
+
+    Period:
+    <select id="period">
+        <option value="daily">Daily</option>
+        <option value="monthly">Monthly</option>
+        <option value="yearly">Yearly</option>
+    </select>
+
+    Numeric column:
+    <select id="dateValueCol"></select>
+
+    <br><br>
+    <button onclick="runTrend()">Generate Trend</button>
+
+    <div id="trendTable"></div>
+
+    <div class="chart-container">
+        <canvas id="trendChart"></canvas>
+    </div>
+</div>
+
+<div class="card">
+    <h2>8. Column Visualizations</h2>
+
+    Choose column:
+    <select id="chartCol"></select>
+
+    <br><br>
+    <button onclick="makeChart()">Generate Chart</button>
+
+    <div class="chart-container">
+        <canvas id="chartCanvas"></canvas>
+    </div>
+</div>
+
+</div>
+
+<script>
+let data = [];
+let headers = [];
+
+function loadCSV() {
+    let file = document.getElementById("csvFile").files[0];
+    if (!file) return alert("Please upload CSV");
+
+    Papa.parse(file, {
+        delimiter: document.getElementById("delimiter").value,
+        header: document.getElementById("hasHeader").checked,
+        dynamicTyping: true,
+        complete: function (results) {
+            data = results.data;
+            headers = results.meta.fields;
+            renderPreview();
+            fillDropdowns();
+            computeStats();
+        }
+    });
+}
+
+function renderPreview() {
+    document.getElementById("preview").innerHTML = makeTable(data.slice(0, 50));
+}
+
+function makeTable(rows) {
+    if (!rows.length) return "No data";
+
+    let html = "<table><thead><tr>";
+    for (let h of Object.keys(rows[0])) html += `<th>${h}</th>`;
+    html += "</tr></thead><tbody>";
+
+    for (let r of rows) {
+        html += "<tr>";
+        for (let h in r) html += `<td>${r[h]}</td>`;
+        html += "</tr>";
+    }
+    return html + "</tbody></table>";
+}
+
+function fillDropdowns() {
+    let ids = ["groupCol", "valueCol", "dateCol", "dateValueCol", "chartCol"];
+    for (let id of ids) {
+        let sel = document.getElementById(id);
+        sel.innerHTML = "";
+        headers.forEach(h => {
+            sel.innerHTML += `<option value="${h}">${h}</option>`;
+        });
+    }
+}
+
+/* ========== STATISTICS ========== */
+function computeStats() {
+    let statsHTML = "";
+    headers.forEach(h => {
+        let col = data.map(r => r[h]).filter(v => typeof v === "number");
+
+        if (col.length) {
+            let mean = col.reduce((a,b)=>a+b,0)/col.length;
+            col.sort((a,b)=>a-b);
+            let mid = Math.floor(col.length/2);
+            let median = col.length % 2 ? col[mid] : (col[mid-1]+col[mid])/2;
+            let min = col[0];
+            let max = col[col.length-1];
+            let q1 = col[Math.floor(col.length*0.25)];
+            let q3 = col[Math.floor(col.length*0.75)];
+            let iqr = q3 - q1;
+
+            statsHTML += `
+            <div class='card'>
+            <h3>${h}</h3>
+            Mean: ${mean.toFixed(2)}<br>
+            Median: ${median}<br>
+            Min: ${min}<br>
+            Max: ${max}<br>
+            Q1: ${q1}<br>
+            Q3: ${q3}<br>
+            IQR: ${iqr}
+            </div>`;
+        }
+    });
+    document.getElementById("stats").innerHTML = statsHTML;
+}
+
+/* ========== ANOMALY DETECTION ========== */
+function detectAnomalies() {
+    let method = document.getElementById("method").value;
+    let numeric = headers.filter(h => typeof data[0][h] === "number");
+
+    let anomalies = [];
+    let normal = [];
+
+    for (let row of data) {
+        let isAnomaly = false;
+
+        for (let col of numeric) {
+            let colData = data.map(r => r[col]);
+            let mean = colData.reduce((a,b)=>a+b)/colData.length;
+            let std = Math.sqrt(colData.map(x=>Math.pow(x-mean,2)).reduce((a,b)=>a+b)/colData.length);
+
+            let sorted = [...colData].sort((a,b)=>a-b);
+            let q1 = sorted[Math.floor(sorted.length*0.25)];
+            let q3 = sorted[Math.floor(sorted.length*0.75)];
+            let iqr = q3 - q1;
+            let lower = q1 - 1.5*iqr;
+            let upper = q3 + 1.5*iqr;
+
+            let val = row[col];
+
+            let z = (val - mean) / std;
+
+            if (method==="z" && Math.abs(z)>3) isAnomaly=true;
+            if (method==="iqr" && (val<lower || val>upper)) isAnomaly=true;
+            if (method==="both" && (Math.abs(z)>3 || val<lower || val>upper)) isAnomaly=true;
+        }
+
+        if (isAnomaly) anomalies.push(row);
+        else normal.push(row);
+    }
+
+    document.getElementById("normalTable").innerHTML = makeTable(normal);
+    document.getElementById("anomalyTable").innerHTML = makeTable(anomalies);
+    document.getElementById("anomalyCount").innerText = anomalies.length;
+
+    window.anomalies = anomalies;
+}
+
+function downloadAnomalies() {
+    if (!window.anomalies) return;
+    downloadCSV(window.anomalies, "anomalies.csv");
+}
+
+/* ========== FILTERING ========== */
+function applyFilter() {
+    let expr = document.getElementById("filterInput").value;
+    if (!expr.trim()) return;
+
+    let filtered = data.filter(row => {
+        try {
+            return eval(expr);
+        } catch {
+            return false;
+        }
+    });
+
+    document.getElementById("filterResult").innerHTML = makeTable(filtered);
+    window.filtered = filtered;
+}
+
+function downloadFiltered() {
+    if (window.filtered) downloadCSV(window.filtered, "filtered.csv");
+}
+
+/* ========== GROUP BY ========== */
+function groupData() {
+    let gCol = document.getElementById("groupCol").value;
+    let vCol = document.getElementById("valueCol").value;
+    let type = document.getElementById("aggType").value;
+
+    let groups = {};
+
+    data.forEach(r => {
+        let key = r[gCol];
+        if (!groups[key]) groups[key] = [];
+        groups[key].push(r[vCol]);
+    });
+
+    let out = [];
+    for (let key in groups) {
+        let arr = groups[key];
+        let val =
+            type==="count" ? arr.length :
+            type==="sum"   ? arr.reduce((a,b)=>a+b,0) :
+                             arr.reduce((a,b)=>a+b,0)/arr.length;
+        out.push({ group: key, value: val });
+    }
+
+    document.getElementById("groupResult").innerHTML = makeTable(out);
+}
+
+/* ========== DATE TREND ========== */
+function runTrend() {
+    let dCol = document.getElementById("dateCol").value;
+    let vCol = document.getElementById("dateValueCol").value;
+    let p = document.getElementById("period").value;
+
+    let trend = {};
+
+    for (let r of data) {
+        let d = new Date(r[dCol]);
+        if (isNaN(d)) continue;
+
+        let key =
+            p==="daily" ? d.toISOString().split("T")[0] :
+            p==="monthly" ? `${d.getFullYear()}-${d.getMonth()+1}` :
+            `${d.getFullYear()}`;
+
+        if (!trend[key]) trend[key] = [];
+        trend[key].push(r[vCol]);
+    }
+
+    let rows = [];
+    for (let k in trend) {
+        let arr = trend[k];
+        let avg = arr.reduce((a,b)=>a+b,0)/arr.length;
+        rows.push({ period: k, value: avg });
+    }
+
+    document.getElementById("trendTable").innerHTML = makeTable(rows);
+
+    let ctx = document.getElementById("trendChart").getContext("2d");
+    if (window.trendChartObj) window.trendChartObj.destroy();
+
+    window.trendChartObj = new Chart(ctx, {
+        type: "line",
+        data: {
+            labels: rows.map(r => r.period),
+            datasets: [{
+                data: rows.map(r => r.value)
+            }]
+        }
+    });
+}
+
+/* ========== CHARTING ========== */
+function makeChart() {
+    let col = document.getElementById("chartCol").value;
+    let values = data.map(r => r[col]);
+
+    let numeric = values.filter(v => typeof v === "number");
+
+    let ctx = document.getElementById("chartCanvas").getContext("2d");
+    if (window.chartObj) window.chartObj.destroy();
+
+    if (numeric.length === values.length) {
+        // histogram-like (bins)
+        let bins = {};
+        numeric.forEach(v => {
+            let b = Math.round(v / 10) * 10;
+            bins[b] = (bins[b] || 0) + 1;
+        });
+
+        window.chartObj = new Chart(ctx, {
+            type: "bar",
+            data: {
+                labels: Object.keys(bins),
+                datasets: [{ data: Object.values(bins) }]
+            }
+        });
+    } else {
+        // categorical bar chart
+        let counts = {};
+        values.forEach(v => counts[v] = (counts[v] || 0) + 1);
+
+        window.chartObj = new Chart(ctx, {
+            type: "bar",
+            data: {
+                labels: Object.keys(counts),
+                datasets: [{ data: Object.values(counts) }]
+            }
+        });
+    }
+}
+
+/* ========== CSV DOWNLOAD HELPER ========== */
+function downloadCSV(rows, filename) {
+    let csv = Papa.unparse(rows);
+    let blob = new Blob([csv], { type: "text/csv" });
+    let link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = filename;
+    link.click();
+}
+</script>
+
+</body>
+</html>
